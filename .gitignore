@@ -1,3 +1,22 @@
 .vs
 .idea
 *.iml
+.claude/settings.local.json
+results/
+cplusplus_1/build/
+golang1/bin/
+
+# Build outputs
+c_sharp_1/bin/
+c_sharp_1/obj/
+c_sharp_1/PiCalculator.Tests/bin/
+c_sharp_1/PiCalculator.Tests/obj/
+java1/build/
+java1/.gradle/
+node1/node_modules/
+
+# Python virtualenv / bytecode / test caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

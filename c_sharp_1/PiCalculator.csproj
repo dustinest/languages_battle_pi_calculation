@@ -2,7 +2,14 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>PiCalculator</AssemblyName>
+    <RootNamespace>PiCalculation1</RootNamespace>
   </PropertyGroup>
+
+  <!-- The nested test project has its own .csproj; keep its sources out of this one. -->
+  <ItemGroup>
+    <Compile Remove="PiCalculator.Tests/**/*.cs" />
+  </ItemGroup>
 
 </Project>

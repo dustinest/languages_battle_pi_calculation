@@ -1,0 +1,10 @@
+# Pinned toolchain versions for asdf / mise — see INSTALL.md (Option A).
+# These are known-good examples meeting each language's minimum; bump freely.
+# Tool names use the asdf spelling (nodejs/golang); mise understands them too.
+java temurin-21.0.5+11
+python 3.12.6
+nodejs 20.17.0
+golang 1.23.1
+php 8.3.11
+dotnet 8.0.404
+cmake 3.30.3
