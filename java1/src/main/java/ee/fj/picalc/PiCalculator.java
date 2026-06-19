@@ -1,105 +1,140 @@
 package ee.fj.picalc;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
-import java.util.stream.Stream;
+import java.util.Locale;
 
 /**
- * calculate pi using Spigot algorithm
- * Realization of spigout algorighm: for explanation see
+ * Pi digits via the Rabinowitz-Wagon spigot algorithm.
  * http://cut-the-knot.org/Curriculum/Algorithms/SpigotForPi.shtml
+ *
+ * CLI contract shared by every language in this repo:
+ *   --mode verify --digits N    print the first N digits of pi
+ *   --mode bench [--max-digits M] [--iterations I]
+ *                               print one JSON line of timings per digit size
  */
+public class PiCalculator {
+	static final int DEFAULT_MAX_DIGITS = 100000;
+	static final int DEFAULT_ITERATIONS = 11;
+	private static final String USAGE =
+			"usage: java -jar PiCalculatorJava1-1.0-SNAPSHOT.jar [--mode bench|verify] [--digits N] [--max-digits M] [--iterations I]";
 
-class PiCalculator {
-	private static final int DEFAULT_MAX_DIGITS = 100000;
-	private static final int DEFAULT_ITERATIONS = 11;
+	public static int[] calculatePiDigits(int digits) {
+		final int remaindersLength = 10 * digits / 3 + 1;
+		final int[] remainders = new int[remaindersLength];
+		Arrays.fill(remainders, 2);
+		final int[] piDigits = new int[digits];
 
-	private static long calculatePIDigitsAndGetInterval(int digits) {
-		final long startTime = System.currentTimeMillis();
-
-		final int[] reminders = new int[10 * digits / 3]; //reminders array required for calculation with size of reminders length
-		Arrays.fill(reminders, 2); //data initialization
-		final int[] piDigits = new int[digits]; //result array
-
-
-		int tempInvalid = 0; //counter for temporary invalid digits
+		int tempInvalid = 0; // digits still provisional: a later carry may bump them
 		int carryOver = 0;
-
-		//main iteration
-		for (int i = 0; i < digits; i++) {//next number calculation
-			for (int k = reminders.length - 1; k > 0; k--) {
-				int _sumOfCarryOver = reminders[k] * 10 + carryOver;
-				carryOver = (_sumOfCarryOver / (2 * k + 1)) * k;
-				reminders[k] = _sumOfCarryOver % (2 * k + 1);
+		for (int i = 0; i < digits; i++) {
+			for (int k = remaindersLength - 1; k > 0; k--) {
+				int sumOfCarryOver = remainders[k] * 10 + carryOver;
+				carryOver = sumOfCarryOver / (2 * k + 1) * k;
+				remainders[k] = sumOfCarryOver % (2 * k + 1);
 			}
-			//last step: k=0
-			int sumOfCarryOver = reminders[0] * 10 + carryOver;
-			int nextNumber = sumOfCarryOver / 10; //calculated i-th number of pi
-			reminders[0] = sumOfCarryOver % 10;
+			int sumOfCarryOver = remainders[0] * 10 + carryOver;
+			int nextNumber = sumOfCarryOver / 10;
+			remainders[0] = sumOfCarryOver % 10;
 			if (nextNumber == 9) {
 				tempInvalid++;
 			} else if (nextNumber == 10) {
 				for (int h = i - tempInvalid; h < i; h++) {
-					if (piDigits[h] == 9)
-						piDigits[h] = 0;
-					else
-						piDigits[h] += 1;
+					piDigits[h] = piDigits[h] == 9 ? 0 : piDigits[h] + 1;
 				}
 				tempInvalid = 1;
 				nextNumber = 0;
 			} else {
 				tempInvalid = 1;
 			}
-			piDigits[i] = nextNumber; //write new digit to result
+			piDigits[i] = nextNumber;
 		}
-		final long endTime = System.currentTimeMillis();
-		return endTime - startTime;
+		return piDigits;
 	}
 
-	static CalculationResult CalculatePIDigitsAndGetIntervals(final int digits, final int iterations) {
-		final long[] iterationResult = new long[iterations];
-		for (int i = 0; i < iterations; i++) {
-			iterationResult[i] = calculatePIDigitsAndGetInterval(digits);
-		}
-		Arrays.sort(iterationResult);
-		return new CalculationResult(digits, iterationResult[0], iterationResult[iterationResult.length / 2], iterationResult[iterationResult.length - 1]);
+	static long checksum(int[] digits) {
+		long sum = 0;
+		for (int d : digits) sum += d;
+		return sum;
 	}
 
-	static CalculationResult[] CalculatePIDigitsInRange(final int maxDigits, final int iterations) {
-		List<CalculationResult> results = new ArrayList<>();
+	static String asString(int[] digits) {
+		StringBuilder builder = new StringBuilder(digits.length);
+		for (int d : digits) builder.append(d);
+		return builder.toString();
+	}
+
+	private static void runBenchmark(int maxDigits, int iterations) {
 		for (int digits = 10; digits <= maxDigits; digits *= 10) {
-			CalculationResult result = CalculatePIDigitsAndGetIntervals(digits, iterations);
-			//result.println();
-			results.add(result);
+			double[] times = new double[iterations];
+			long checksum = 0;
+			for (int i = 0; i < iterations; i++) {
+				long start = System.nanoTime();
+				int[] result = calculatePiDigits(digits);
+				times[i] = (System.nanoTime() - start) / 1e6;
+				checksum = checksum(result);
+			}
+			Arrays.sort(times);
+			System.out.printf(Locale.ROOT,
+					"{\"language\":\"java\",\"digits\":%d,\"checksum\":%d,\"best_ms\":%.3f,\"median_ms\":%.3f,\"worst_ms\":%.3f}%n",
+					digits, checksum, times[0], times[times.length / 2],
+					times[times.length - 1]);
 		}
-		return results.toArray(new CalculationResult[0]);
+	}
+
+	private static int usage() {
+		System.err.println(USAGE);
+		return 2;
+	}
+
+	private static int parsePositive(String value) {
+		try {
+			int n = Integer.parseInt(value);
+			return n >= 1 ? n : -1;
+		} catch (NumberFormatException e) {
+			return -1;
+		}
+	}
+
+	static int run(String[] args) {
+		String mode = "bench";
+		int digitsArg = -1;
+		int maxDigits = DEFAULT_MAX_DIGITS;
+		int iterations = DEFAULT_ITERATIONS;
+		for (int i = 0; i < args.length; i += 2) {
+			if (i + 1 >= args.length) return usage();
+			String flag = args[i];
+			String value = args[i + 1];
+			switch (flag) {
+				case "--mode":
+					if (!value.equals("bench") && !value.equals("verify")) return usage();
+					mode = value;
+					break;
+				case "--digits":
+					digitsArg = parsePositive(value);
+					if (digitsArg < 1) return usage();
+					break;
+				case "--max-digits":
+					maxDigits = parsePositive(value);
+					if (maxDigits < 1) return usage();
+					break;
+				case "--iterations":
+					iterations = parsePositive(value);
+					if (iterations < 1) return usage();
+					break;
+				default:
+					return usage();
+			}
+		}
+		if (mode.equals("verify")) {
+			if (digitsArg < 1) return usage();
+			System.out.println(asString(calculatePiDigits(digitsArg)));
+			return 0;
+		}
+		runBenchmark(maxDigits, iterations);
+		return 0;
 	}
 
 	public static void main(String... args) {
-		Stream.of(CalculatePIDigitsInRange(DEFAULT_MAX_DIGITS, DEFAULT_ITERATIONS)).forEach(CalculationResult::println);
-	}
-
-	static class CalculationResult {
-		public final int Digits;
-		public final long Best;
-		public final long Median;
-		public final long Worst;
-
-		CalculationResult(int digits, long best, long median, long worst) {
-			Digits = digits;
-			Best = best;
-			Median = median;
-			Worst = worst;
-		}
-
-		void print() {
-			System.out.printf("%d best: %d, median: %d, worst: %d", Digits, Best, Median, Worst);
-		}
-
-		void println() {
-			print();
-			System.out.println();
-		}
+		System.exit(run(args));
 	}
 }

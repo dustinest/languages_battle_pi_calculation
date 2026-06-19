@@ -1,36 +1,46 @@
-﻿using System;
-using System.Collections;
-using System.Collections.Generic;
-using System.Linq;
+using System;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 
 namespace PiCalculation1
 {
-    class PiCalculator
+    /// <summary>
+    /// Pi digits via the Rabinowitz-Wagon spigot algorithm.
+    /// http://cut-the-knot.org/Curriculum/Algorithms/SpigotForPi.shtml
+    ///
+    /// CLI contract shared by every language in this repo:
+    ///   --mode verify --digits N    print the first N digits of pi
+    ///   --mode bench [--max-digits M] [--iterations I]
+    ///                               print one JSON line of timings per digit size
+    /// </summary>
+    public class PiCalculator
     {
-        private static long CalculatePIDigitsAndGetInterval(int digits)
+        private const int DefaultMaxDigits = 100000;
+        private const int DefaultIterations = 11;
+        private const string Usage =
+            "usage: PiCalculator [--mode bench|verify] [--digits N] [--max-digits M] [--iterations I]";
+
+        public static int[] CalculatePiDigits(int digits)
         {
-            long startTime = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+            int remaindersLength = 10 * digits / 3 + 1;
+            int[] remainders = new int[remaindersLength];
+            Array.Fill(remainders, 2);
+            int[] piDigits = new int[digits];
 
-            int[] reminders = new int[10 * digits / 3]; //reminders array required for calculation with size of reminders length
-            Array.Fill(reminders, 2); //data initialization
-            int[] piDigits = new int[digits]; //result array
-
-
-            int tempInvalid = 0; //counter for temporary invalid digits
+            int tempInvalid = 0; // digits still provisional: a later carry may bump them
             int carryOver = 0;
-            //main iteration
             for (int i = 0; i < digits; i++)
-            {//next number calculation
-                for (int k = reminders.Length - 1; k > 0; k--)
+            {
+                for (int k = remaindersLength - 1; k > 0; k--)
                 {
-                    int _sumOfCarryOver = reminders[k] * 10 + carryOver;
-                    carryOver = (_sumOfCarryOver / (2 * k + 1)) * k;
-                    reminders[k] = _sumOfCarryOver % (2 * k + 1);
+                    int sumOfCarryOver = remainders[k] * 10 + carryOver;
+                    carryOver = sumOfCarryOver / (2 * k + 1) * k;
+                    remainders[k] = sumOfCarryOver % (2 * k + 1);
                 }
-                //last step: k=0
-                int sumOfCarryOver = reminders[0] * 10 + carryOver;
-                int nextNumber = sumOfCarryOver / 10; //calculated i-th number of pi
-                reminders[0] = sumOfCarryOver % 10;
+                int sumZero = remainders[0] * 10 + carryOver;
+                int nextNumber = sumZero / 10;
+                remainders[0] = sumZero % 10;
                 if (nextNumber == 9)
                 {
                     tempInvalid++;
@@ -39,10 +49,7 @@ namespace PiCalculation1
                 {
                     for (int h = i - tempInvalid; h < i; h++)
                     {
-                        if (piDigits[h] == 9)
-                            piDigits[h] = 0;
-                        else
-                            piDigits[h] += 1;
+                        piDigits[h] = piDigits[h] == 9 ? 0 : piDigits[h] + 1;
                     }
                     tempInvalid = 1;
                     nextNumber = 0;
@@ -51,70 +58,94 @@ namespace PiCalculation1
                 {
                     tempInvalid = 1;
                 }
-                piDigits[i] = nextNumber; //write new digit to result
+                piDigits[i] = nextNumber;
             }
-            long endTime = DateTimeOffset.Now.ToUnixTimeMilliseconds();
-            return endTime - startTime;
+            return piDigits;
         }
 
-        protected class CalculationResult
+        public static long Checksum(int[] digits)
         {
-	        readonly int Digits;
-            readonly long Best;
-            readonly long Median;
-            readonly long Worst;
-
-            public CalculationResult(int digits, long best, long median, long worst)
-            {
-                Digits = digits;
-                Best = best;
-                Median = median;
-                Worst = worst;
-            }
-
-            public void print()
-            {
-                Console.Write($"{Digits} best: {Best}, median: {Median}, worst: {Worst}");
-            }
-            public void println()
-            {
-                print();
-                Console.WriteLine();
-            }
-        };
-
-        static CalculationResult CalculatePIDigitsAndGetIntervals(int digits, int iterations)
-        {
-            long[] iterationResult = new long[iterations];
-            for (int i = 0; i < iterationResult.Length; i++)
-            {
-                iterationResult[i] = CalculatePIDigitsAndGetInterval(digits);
-            }
-            Array.Sort(iterationResult);
-            return new CalculationResult(digits, iterationResult[0], iterationResult[iterationResult.Length / 2], iterationResult[iterationResult.Length - 1]);
+            long sum = 0;
+            foreach (int d in digits) sum += d;
+            return sum;
         }
 
-        static CalculationResult[] CalculatePIDigitsInRange(int maxDigits, int iterations) {
-            IList<CalculationResult> results = new List<CalculationResult>();
-            for (int digits = 10; digits <= maxDigits; digits *= 10) {
-                CalculationResult result = CalculatePIDigitsAndGetIntervals(digits, iterations);
-                //result.println();
-                results.Add(result);
-	        }
-            return Enumerable.Range(0, results.Count).Select(i => results[i]).ToArray();
-
+        public static string AsString(int[] digits)
+        {
+            var builder = new StringBuilder(digits.Length);
+            foreach (int d in digits) builder.Append((char)('0' + d));
+            return builder.ToString();
         }
 
-        private static readonly int DEFAULT_MAX_DIGITS = 100000;
-        private static readonly int DEFAULT_ITERATIONS = 11;
-
-        static void Main(string[] args)
+        private static void RunBenchmark(int maxDigits, int iterations)
         {
-            CalculationResult[] results = CalculatePIDigitsInRange(DEFAULT_MAX_DIGITS, DEFAULT_ITERATIONS);
-            for (int i = 0; i < results.Length; i++)
+            for (int digits = 10; digits <= maxDigits; digits *= 10)
             {
-                results[i].println();
+                double[] times = new double[iterations];
+                long checksum = 0;
+                for (int i = 0; i < iterations; i++)
+                {
+                    var stopwatch = Stopwatch.StartNew();
+                    int[] result = CalculatePiDigits(digits);
+                    stopwatch.Stop();
+                    times[i] = stopwatch.Elapsed.TotalMilliseconds;
+                    checksum = Checksum(result);
+                }
+                Array.Sort(times);
+                Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                    "{{\"language\":\"csharp\",\"digits\":{0},\"checksum\":{1},\"best_ms\":{2:F3},\"median_ms\":{3:F3},\"worst_ms\":{4:F3}}}",
+                    digits, checksum, times[0], times[times.Length / 2],
+                    times[times.Length - 1]));
             }
+        }
+
+        private static int Fail()
+        {
+            Console.Error.WriteLine(Usage);
+            return 2;
+        }
+
+        public static int Main(string[] args)
+        {
+            string mode = "bench";
+            int digitsArg = -1;
+            int maxDigits = DefaultMaxDigits;
+            int iterations = DefaultIterations;
+            for (int i = 0; i < args.Length; i += 2)
+            {
+                if (i + 1 >= args.Length) return Fail();
+                string flag = args[i];
+                string value = args[i + 1];
+                switch (flag)
+                {
+                    case "--mode":
+                        if (value != "bench" && value != "verify") return Fail();
+                        mode = value;
+                        break;
+                    case "--digits":
+                    case "--max-digits":
+                    case "--iterations":
+                        if (!int.TryParse(value, NumberStyles.None,
+                                CultureInfo.InvariantCulture, out int n) || n < 1)
+                        {
+                            return Fail();
+                        }
+                        if (flag == "--digits") digitsArg = n;
+                        else if (flag == "--max-digits") maxDigits = n;
+                        else iterations = n;
+                        break;
+                    default:
+                        return Fail();
+                }
+            }
+            if (mode == "verify")
+            {
+                if (digitsArg < 1) return Fail();
+                Console.WriteLine(AsString(CalculatePiDigits(digitsArg)));
+                return 0;
+            }
+            RunBenchmark(maxDigits, iterations);
+            return 0;
         }
     }
 }

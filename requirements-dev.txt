@@ -1,0 +1,5 @@
+# Dev-only tooling for the test harness. Install in an isolated virtualenv:
+#   python -m venv .venv && source .venv/bin/activate
+#   pip install -r requirements-dev.txt
+# The benchmark programs themselves have NO dependencies; this is pytest only.
+pytest>=7
